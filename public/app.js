@@ -22,14 +22,14 @@ async function checkHealth() {
       badge.className = "badge ok";
       el("keySection").hidden = true;
     } else {
-      badge.textContent = "Локальний OCR (без ключа)";
-      badge.className = "badge ok";
+      badge.textContent = "Потрібен API-ключ";
+      badge.className = "badge warn";
       el("keySection").hidden = false;
     }
   } catch {
     const badge = el("serverStatus");
-    badge.textContent = "Локальний режим";
-    badge.className = "badge ok";
+    badge.textContent = "Потрібен API-ключ";
+    badge.className = "badge warn";
     el("keySection").hidden = false;
   }
 }
@@ -117,116 +117,37 @@ function renderEditor(data) {
   el("editorSection").hidden = false;
 }
 
-function rawTextToDocData(text) {
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-  const title = lines.length > 0 ? lines[0] : "";
-  const blocks = lines.slice(1).map((line) => ({
-    type: "paragraph",
-    align: "justify",
-    indent: true,
-    runs: [{ text: line, bold: false }],
-  }));
-  return {
-    title,
-    subtitle: "",
-    place: "",
-    date: "",
-    blocks: blocks.length > 0 ? blocks : [{ type: "paragraph", align: "justify", indent: false, runs: [{ text, bold: false }] }],
-    parties: null,
-  };
-}
-
-async function tryExtractPdfText(file) {
-  if (!(file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"))) {
-    return null;
-  }
-  const buffer = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
-  const count = Math.min(pdf.numPages, 10);
-  const pages = [];
-  for (let i = 1; i <= count; i++) {
-    const page = await pdf.getPage(i);
-    const content = await page.getTextContent();
-    const text = content.items.map((item) => item.str).join(" ").trim();
-    if (text) pages.push(text);
-  }
-  const joined = pages.join("\n\n").trim();
-  return joined.replace(/\s+/g, "").length > 30 ? joined : null;
-}
-
-async function runLocalOcr(images) {
-  if (!window.Tesseract) {
-    throw new Error("Tesseract.js не завантажився. Перевірте з'єднання з інтернетом.");
-  }
-  const texts = [];
-  for (let i = 0; i < images.length; i++) {
-    const img = images[i];
-    const dataUrl = `data:${img.mimeType};base64,${img.data}`;
-    const result = await Tesseract.recognize(dataUrl, "ukr+eng", {
-      logger: (m) => {
-        if (m.status === "recognizing text" && typeof m.progress === "number") {
-          setStatus(
-            `Локальний OCR (сторінка ${i + 1} з ${images.length}): ${Math.round(m.progress * 100)}%...`,
-            "info"
-          );
-        }
-      },
-    });
-    texts.push((result?.data?.text || "").trim());
-  }
-  return texts.join("\n\n").trim();
-}
-
 async function handleConvert() {
   if (!state.file) return;
+  const savedKey = localStorage.getItem("gemini_api_key") || "";
+  if (!state.hasServerKey && !savedKey) {
+    el("keySection").hidden = false;
+    setStatus("Введіть Gemini API-ключ вище та натисніть «Зберегти», щоб розпізнати документ.", "error");
+    return;
+  }
+
   const btn = el("convertBtn");
   btn.disabled = true;
   try {
-    const savedKey = localStorage.getItem("gemini_api_key") || "";
-    const useGemini = state.hasServerKey || Boolean(savedKey);
-
-    if (useGemini) {
-      const images = await fileToImages(state.file);
-      setStatus(`Розпізнавання (${images.length} стор.) через Gemini Vision...`, "info");
-
-      const headers = { "Content-Type": "application/json" };
-      if (savedKey) headers["X-Gemini-Key"] = savedKey;
-
-      const res = await fetch("/api/extract", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ images }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        if (json.code === "MISSING_KEY") el("keySection").hidden = false;
-        throw new Error(json.error || "Помилка розпізнавання");
-      }
-
-      renderEditor(json.data);
-      setStatus("Готово (Gemini Vision)! Перевірте текст нижче та натисніть «Завантажити .docx».", "ok");
-      return;
-    }
-
-    setStatus("Перевірка текстового шару PDF...", "info");
-    const pdfText = await tryExtractPdfText(state.file);
-    if (pdfText) {
-      renderEditor(rawTextToDocData(pdfText));
-      setStatus("Готово (текстовий шар PDF, без AI-валідації). Перевірте текст та натисніть «Завантажити .docx».", "ok");
-      return;
-    }
-
     const images = await fileToImages(state.file);
-    setStatus(`Запуск локального OCR (${images.length} стор., ukr+eng)...`, "info");
-    const ocrText = await runLocalOcr(images);
-    if (!ocrText) {
-      throw new Error("Не вдалося розпізнати текст на зображенні.");
+    setStatus(`Розпізнавання (${images.length} стор.) через Gemini Vision...`, "info");
+
+    const headers = { "Content-Type": "application/json" };
+    if (savedKey) headers["X-Gemini-Key"] = savedKey;
+
+    const res = await fetch("/api/extract", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ images }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      if (json.code === "MISSING_KEY") el("keySection").hidden = false;
+      throw new Error(json.error || "Помилка розпізнавання");
     }
-    renderEditor(rawTextToDocData(ocrText));
-    setStatus("Готово (локальний Tesseract OCR, без AI-валідації). Перевірте текст та натисніть «Завантажити .docx».", "ok");
+
+    renderEditor(json.data);
+    setStatus("Готово! Перевірте текст нижче та натисніть «Завантажити .docx».", "ok");
   } catch (err) {
     setStatus(err.message || "Помилка обробки документа.", "error");
   } finally {
