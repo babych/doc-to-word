@@ -9,6 +9,9 @@ const state = {
   file: null,
   hasServerKey: false,
   docData: null,
+  firstPageDataUrl: null,
+  logoBytes: null,
+  logoSize: null,
 };
 
 async function checkHealth() {
@@ -81,8 +84,74 @@ async function fileToImages(file) {
   });
 }
 
-function renderEditor(data) {
+async function cropHeaderLogo(dataUrl, box) {
+  if (!dataUrl || !Array.isArray(box) || box.length !== 4) return null;
+  const [ymin, xmin, ymax, xmax] = box.map(Number);
+  if ([ymin, xmin, ymax, xmax].some((n) => Number.isNaN(n)) || ymax <= ymin || xmax <= xmin) {
+    return null;
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const pad = 8;
+      const sx = Math.max(0, Math.floor(((xmin - pad) / 1000) * img.width));
+      const sy = Math.max(0, Math.floor(((ymin - pad) / 1000) * img.height));
+      const ex = Math.min(img.width, Math.ceil(((xmax + pad) / 1000) * img.width));
+      const ey = Math.min(img.height, Math.ceil(((ymax + pad) / 1000) * img.height));
+      const sw = ex - sx;
+      const sh = ey - sy;
+      if (sw < 10 || sh < 10) return resolve(null);
+
+      const canvas = document.createElement("canvas");
+      canvas.width = sw;
+      canvas.height = sh;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+
+      const croppedUrl = canvas.toDataURL("image/png");
+      const base64 = croppedUrl.split(",")[1];
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+
+      const maxWidth = 170;
+      const maxHeight = 140;
+      const scale = Math.min(maxWidth / sw, maxHeight / sh, 1);
+      resolve({
+        url: croppedUrl,
+        bytes,
+        width: Math.round(sw * scale),
+        height: Math.round(sh * scale),
+      });
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+async function renderEditor(data) {
   state.docData = data;
+  state.logoBytes = null;
+  state.logoSize = null;
+
+  const logoSection = el("logoPreviewSection");
+  const logoImg = el("logoPreviewImg");
+  if (data.headerLogoBox && state.firstPageDataUrl) {
+    const cropped = await cropHeaderLogo(state.firstPageDataUrl, data.headerLogoBox);
+    if (cropped) {
+      state.logoBytes = cropped.bytes;
+      state.logoSize = { width: cropped.width, height: cropped.height };
+      logoImg.src = cropped.url;
+      el("includeLogoCheckbox").checked = true;
+      logoSection.hidden = false;
+    } else {
+      logoSection.hidden = true;
+    }
+  } else {
+    logoSection.hidden = true;
+  }
+
   el("docTitle").value = data.title || "";
   el("docSubtitle").value = data.subtitle || "";
   el("docPlace").value = data.place || "";
@@ -130,6 +199,9 @@ async function handleConvert() {
   btn.disabled = true;
   try {
     const images = await fileToImages(state.file);
+    state.firstPageDataUrl = images[0]
+      ? `data:${images[0].mimeType};base64,${images[0].data}`
+      : null;
     setStatus(`Розпізнавання (${images.length} стор.) через Gemini Vision...`, "info");
 
     const headers = { "Content-Type": "application/json" };
@@ -146,7 +218,7 @@ async function handleConvert() {
       throw new Error(json.error || "Помилка розпізнавання");
     }
 
-    renderEditor(json.data);
+    await renderEditor(json.data);
     setStatus("Готово! Перевірте текст нижче та натисніть «Завантажити .docx».", "ok");
   } catch (err) {
     setStatus(err.message || "Помилка обробки документа.", "error");
@@ -161,6 +233,7 @@ async function handleDownloadDocx() {
     Packer,
     Paragraph,
     TextRun,
+    ImageRun,
     AlignmentType,
     Table,
     TableRow,
@@ -176,6 +249,23 @@ async function handleDownloadDocx() {
     new TextRun({ text, bold, size, font: "Times New Roman" });
 
   const children = [];
+  if (state.logoBytes && state.logoSize && el("includeLogoCheckbox").checked) {
+    children.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 180 },
+        children: [
+          new ImageRun({
+            data: state.logoBytes,
+            transformation: {
+              width: state.logoSize.width,
+              height: state.logoSize.height,
+            },
+          }),
+        ],
+      })
+    );
+  }
   const title = el("docTitle").value.trim();
   const subtitle = el("docSubtitle").value.trim();
   const place = el("docPlace").value.trim();

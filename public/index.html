@@ -51,6 +51,14 @@
         <button type="button" id="downloadBtn" class="btn btn-success">Завантажити .docx</button>
       </div>
 
+      <div id="logoPreviewSection" class="field" hidden>
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input type="checkbox" id="includeLogoCheckbox" checked />
+          Вставити логотип/шапку у верх документа
+        </label>
+        <img id="logoPreviewImg" alt="Логотип шапки" style="max-height:110px;margin-top:8px;border:1px solid #e2e8f0;border-radius:6px;padding:4px;background:#fff;" />
+      </div>
+
       <div class="field-grid">
         <div class="field">
           <label for="docTitle">Заголовок</label>
