@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DocToWord — PDF / Скан у Word (.docx)</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <h1>DocToWord</h1>
+        <p class="subtitle">Конвертація PDF та сканів у редагований Word (.docx) через Gemini Vision</p>
+      </div>
+      <div class="badge" id="serverStatus">Перевірка...</div>
+    </header>
+
+    <section class="card" id="keySection" hidden>
+      <div class="key-row">
+        <label for="apiKeyInput">Gemini API Key (зберігається лише у вашому браузері):</label>
+        <div class="key-input-group">
+          <input type="password" id="apiKeyInput" placeholder="AIza..." />
+          <button type="button" id="saveKeyBtn" class="btn btn-secondary">Зберегти</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="dropzone" id="dropzone">
+        <div class="dropzone-icon">📄</div>
+        <p class="dropzone-title">Перетягніть PDF або фото сюди</p>
+        <p class="dropzone-hint">Підтримуються PDF (до 10 сторінок), PNG, JPG, WEBP</p>
+        <input type="file" id="fileInput" accept=".pdf,image/*" hidden />
+        <button type="button" id="pickFileBtn" class="btn btn-primary">Обрати файл</button>
+      </div>
+
+      <div id="fileInfo" class="file-info" hidden>
+        <span id="fileName"></span>
+        <button type="button" id="convertBtn" class="btn btn-primary">Розпізнати документ</button>
+      </div>
+
+      <div id="statusBox" class="status-box" hidden></div>
+    </section>
+
+    <section class="card" id="editorSection" hidden>
+      <div class="editor-header">
+        <h2>Перевірка та редагування перед експортом</h2>
+        <button type="button" id="downloadBtn" class="btn btn-success">Завантажити .docx</button>
+      </div>
+
+      <div class="field-grid">
+        <div class="field">
+          <label for="docTitle">Заголовок</label>
+          <input type="text" id="docTitle" />
+        </div>
+        <div class="field">
+          <label for="docSubtitle">Підзаголовок</label>
+          <input type="text" id="docSubtitle" />
+        </div>
+        <div class="field">
+          <label for="docPlace">Місце складання</label>
+          <input type="text" id="docPlace" />
+        </div>
+        <div class="field">
+          <label for="docDate">Дата</label>
+          <input type="text" id="docDate" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Основний текст (кожен блок можна відредагувати)</label>
+        <div id="blocksEditor" class="blocks-editor"></div>
+      </div>
+
+      <div id="partiesEditor" class="parties-grid" hidden>
+        <div class="party-box">
+          <h3>Ліва колонка</h3>
+          <input type="text" id="leftTitle" placeholder="ЗАМОВНИК" />
+          <input type="text" id="leftSubtitle" placeholder="Підзаголовок" />
+          <textarea id="leftLines" rows="8"></textarea>
+          <input type="text" id="leftSignature" placeholder="Директор   ПІБ" />
+        </div>
+        <div class="party-box">
+          <h3>Права колонка</h3>
+          <input type="text" id="rightTitle" placeholder="ПОСТАЧАЛЬНИК" />
+          <input type="text" id="rightSubtitle" placeholder="Назва компанії" />
+          <textarea id="rightLines" rows="8"></textarea>
+          <input type="text" id="rightSignature" placeholder="Директор   ПІБ" />
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
